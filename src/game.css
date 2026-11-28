@@ -174,13 +174,17 @@ body {
   color: var(--ink);
 }
 
-.btb-banner .btb-hub-invite {
-  margin-top: 8px;
+/* Explore-other-apps: a proper button, placed at the end of the
+   end-state panels (solved + locked) and nowhere else in the game. */
+.btb-explore {
+  margin-top: 14px;
 }
 
-.btb-hub-link {
-  color: var(--red);
-  font-weight: 700;
+.btb-btn-explore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .btb-btn-quiet {

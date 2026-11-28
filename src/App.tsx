@@ -183,13 +183,15 @@ export default function App() {
       </p>
     ) : null;
 
-  const hubInvite = (
-    <p className="btb-hub-invite">
-      While you wait, there's a whole page of apps to explore:{" "}
-      <a className="btb-hub-link" href={HUB_URL}>
-        Visit the PowerTies apps hub
+  // Keith's rule for all games: the way out to the other apps is a
+  // proper button at the END of an end-state panel — never a link at
+  // the top or in the middle of the game.
+  const exploreButton = (
+    <div className="btb-explore">
+      <a className="btb-btn btb-btn-explore" href={HUB_URL}>
+        Explore the other PowerTies apps
       </a>
-    </p>
+    </div>
   );
 
   return (
@@ -221,7 +223,7 @@ export default function App() {
             when the countdown ends.
           </p>
           {countdown}
-          {hubInvite}
+          {exploreButton}
         </section>
       ) : (
         <>
@@ -271,7 +273,6 @@ export default function App() {
                 )}
               </p>
               {countdown}
-              {hubInvite}
               <div className="btb-banner-actions">
                 <button
                   type="button"
@@ -289,6 +290,7 @@ export default function App() {
                 </button>
               </div>
               {shareNote ? <p className="btb-note">{shareNote}</p> : null}
+              {exploreButton}
             </section>
           )}
 

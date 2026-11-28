@@ -26,6 +26,11 @@
  *  - Shared hub key: every save also writes
  *    powerties-games:streak:balance-the-books in the hub's shape.
  *  - Share text: the exact published format, tier word included.
+ *  - Explore button (Keith's all-games rule): the way out to the
+ *    other apps is a button-styled link to the hub at the END of the
+ *    two end-state panels (solved + locked) — never a link at the
+ *    top or in the middle of the game (checked against the App/CSS
+ *    source, which is what this harness can reach).
  *
  * Usage: node tests/balance-the-books.test.mjs   (from the app root)
  */
@@ -47,6 +52,9 @@ for (const f of ["prng.ts", "dates.ts", "puzzle.ts", "streak.ts", "share.ts", "s
 
 const driver = `
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { addDays, startOfDayMs } from "./lib/dates";
 import {
   generatePuzzle, solvePuzzle, isWinningSelection,
@@ -397,6 +405,57 @@ check("share: exact format, tier word included", () => {
     text,
     "Balance the Books · Nov 28 (Hard) — solved in 1:24 · Streak: 6\\n" +
       "Play today's puzzle: https://balance-the-books.vercel.app",
+  );
+});
+
+// ── Explore-other-apps button (Keith's all-games rule) ───────────────
+// A proper button at the END of an end-state panel — never a link at
+// the top or in the middle of the game. Source-level checks: this
+// harness bundles the lib, so the App/CSS source is what it can pin.
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const appSrc = readFileSync(join(appRoot, "src", "App.tsx"), "utf8");
+const cssSrc = readFileSync(join(appRoot, "src", "game.css"), "utf8");
+
+check("ui: explore is a button-styled link to the hub, used at both end states", () => {
+  assert.ok(appSrc.includes("Explore the other PowerTies apps"), "button label present");
+  assert.ok(
+    appSrc.includes('const HUB_URL = "https://powerties-apps.vercel.app"'),
+    "hub URL is the apps hub",
+  );
+  assert.ok(appSrc.includes("btb-btn btb-btn-explore"), "explore element carries button classes");
+  assert.ok(appSrc.includes("href={HUB_URL}"), "explore element links to the hub");
+  assert.equal(
+    appSrc.split("{exploreButton}").length - 1, 2,
+    "rendered in exactly the two end-state panels",
+  );
+  assert.ok(!appSrc.includes("btb-hub-link"), "old text-link class gone from the App");
+  assert.ok(!appSrc.includes("Visit the PowerTies apps hub"), "old link text gone");
+  assert.ok(cssSrc.includes(".btb-btn-explore"), "explore button styling defined");
+  assert.ok(!cssSrc.includes(".btb-hub-link"), "old link styling gone");
+});
+
+check("ui: no explore affordance at the top or middle; end panels render it last", () => {
+  const header = appSrc.slice(appSrc.indexOf("<header"), appSrc.indexOf("</header>"));
+  assert.ok(
+    !header.includes("exploreButton") && !header.includes("HUB_URL"),
+    "header carries no hub affordance",
+  );
+  const afterPanels = appSrc.slice(appSrc.indexOf('{mode === "replay"'));
+  assert.ok(
+    !afterPanels.includes("exploreButton"),
+    "grid, play controls and footer carry no explore button",
+  );
+  const solvedPanel = appSrc.slice(appSrc.indexOf("Today's books are balanced"));
+  const solvedSlice = solvedPanel.slice(0, solvedPanel.indexOf("</section>"));
+  assert.ok(
+    solvedSlice.indexOf("{exploreButton}") > solvedSlice.indexOf("Play it again for fun"),
+    "solved panel: explore button renders after the action buttons",
+  );
+  const lockedPanel = appSrc.slice(appSrc.indexOf("One puzzle a day."));
+  const lockedSlice = lockedPanel.slice(0, lockedPanel.indexOf("</section>"));
+  assert.ok(
+    lockedSlice.indexOf("{exploreButton}") > lockedSlice.indexOf("{countdown}"),
+    "locked panel: explore button renders after the countdown",
   );
 });
 
