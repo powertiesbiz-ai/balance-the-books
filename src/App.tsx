@@ -6,6 +6,7 @@ import {
   generatePuzzle,
   isWinningSelection,
   selectionTotal,
+  tierHeadline,
 } from "./lib/puzzle";
 import {
   isSolvedToday,
@@ -110,6 +111,7 @@ export default function App() {
       dateKey,
       seconds,
       streak: streakForDisplay(streak, dateKey),
+      tier: puzzle.tier,
     });
     try {
       if (navigator.share) {
@@ -137,6 +139,7 @@ export default function App() {
         <p className="btb-eyebrow">PowerTies · Daily Puzzle</p>
         <h1 className="btb-title">Balance the Books</h1>
         <p className="btb-date">{longDate(dateKey)}</p>
+        <p className="btb-tier">{tierHeadline(puzzle.tier)}</p>
         <div className="btb-stats" aria-label="Your streaks">
           <span className="btb-stat">
             Streak <strong>{displayStreak}</strong>

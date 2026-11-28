@@ -7,13 +7,19 @@
  *
  * Coverage:
  *  - Generator: solvability + EXACTLY ONE solution across 365 dates,
- *    determinism, tile-count ramp, amount ranges, unique labels,
- *    at least one money-out tile, healthy positive target.
+ *    determinism, amount ranges, unique labels, healthy positive
+ *    target, tile counts within the day's tier range.
+ *  - Tier schedule: deterministic, distribution near the 30/45/25
+ *    mix across a year, never three Hard days in a row.
+ *  - Difficulty metric: every puzzle satisfies its tier's band
+ *    (near misses, solution ratio, negatives, spread), and the tiers
+ *    separate on aggregate — Hard puzzles carry measurably more
+ *    near misses than Easy ones.
  *  - Win detection: the solution set wins; partial sets don't; a
  *    handcrafted puzzle with negative tiles behaves.
  *  - Streak logic: first solve, same-day re-solve (no double count),
  *    next-day extension, miss-a-day break, display liveness, best.
- *  - Share text: the exact published format.
+ *  - Share text: the exact published format, tier word included.
  *
  * Usage: node tests/balance-the-books.test.mjs   (from the app root)
  */
@@ -37,7 +43,8 @@ const driver = `
 import assert from "node:assert/strict";
 import { addDays } from "./lib/dates";
 import {
-  generatePuzzle, solvePuzzle, tileCountForDate, isWinningSelection,
+  generatePuzzle, solvePuzzle, isWinningSelection,
+  tierForDate, puzzleMetrics, tierWord,
   type Tile,
 } from "./lib/puzzle";
 import {
@@ -90,30 +97,105 @@ check("generator: different dates give different puzzles", () => {
   );
 });
 
-check("generator: tile-count ramp by weekday", () => {
-  // 2026-11-23 is a Monday … 2026-11-29 a Sunday.
-  const expect: Record<string, number> = {
-    "2026-11-23": 6, "2026-11-24": 6, "2026-11-25": 7, "2026-11-26": 7,
-    "2026-11-27": 8, "2026-11-28": 8, "2026-11-29": 7,
+check("generator: tile counts stay inside the day's tier range", () => {
+  const ranges: Record<string, [number, number]> = {
+    easy: [5, 6], standard: [7, 7], hard: [8, 9],
   };
-  for (const [key, n] of Object.entries(expect)) {
-    assert.equal(tileCountForDate(key), n, key);
-    assert.equal(generatePuzzle(key).tiles.length, n, key);
+  for (const key of yearKeys) {
+    const p = generatePuzzle(key);
+    assert.equal(p.tier, tierForDate(key), key + " tier mismatch");
+    const [lo, hi] = ranges[p.tier];
+    assert.ok(p.tiles.length >= lo && p.tiles.length <= hi,
+      key + " (" + p.tier + ") has " + p.tiles.length + " tiles");
   }
 });
 
-check("generator: amounts whole dollars within $8–$480, labels unique, has a money-out tile", () => {
+check("generator: amounts whole dollars within $8–$480, labels unique", () => {
   for (const key of yearKeys) {
     const p = generatePuzzle(key);
     const labels = new Set(p.tiles.map((t) => t.label));
     assert.equal(labels.size, p.tiles.length, key + " duplicate label");
-    assert.ok(p.tiles.some((t) => t.amount < 0), key + " no negative tile");
     for (const t of p.tiles) {
       assert.ok(Number.isInteger(t.amount), key + " non-integer");
       assert.ok(Math.abs(t.amount) >= 8 && Math.abs(t.amount) <= 480,
         key + " amount out of range: " + t.amount);
     }
   }
+});
+
+// ── Tier schedule ─────────────────────────────────────────────────────
+check("schedule: tier is deterministic and not a weekday pattern", () => {
+  for (const key of ["2026-11-27", "2026-11-28", "2027-02-14", "2026-12-25"]) {
+    assert.equal(tierForDate(key), tierForDate(key), key);
+  }
+  // A fixed weekday ramp would give every Monday the same tier.
+  const mondays = yearKeys.filter((k) => {
+    const [y, m, d] = k.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 1;
+  });
+  const mondayTiers = new Set(mondays.map((k) => tierForDate(k)));
+  assert.ok(mondayTiers.size > 1, "all Mondays share one tier — weekday pattern");
+});
+
+check("schedule: year mix lands near 30% Easy / 45% Standard / 25% Hard", () => {
+  const counts = { easy: 0, standard: 0, hard: 0 };
+  for (const key of yearKeys) counts[tierForDate(key)]++;
+  // Blocks of 20 days carry an exact 6/9/5 mix, so a 365-day window
+  // (18 full blocks + 5 days) must sit close to 110 / 164 / 91.
+  assert.ok(counts.easy >= 95 && counts.easy <= 125, "easy=" + counts.easy);
+  assert.ok(counts.standard >= 150 && counts.standard <= 180, "standard=" + counts.standard);
+  assert.ok(counts.hard >= 75 && counts.hard <= 105, "hard=" + counts.hard);
+});
+
+check("schedule: never three Hard days in a row", () => {
+  let run = 0;
+  for (const key of yearKeys) {
+    run = tierForDate(key) === "hard" ? run + 1 : 0;
+    assert.ok(run <= 2, "three Hard days ending at " + key);
+  }
+});
+
+// ── Difficulty metric ─────────────────────────────────────────────────
+check("metric: every puzzle satisfies its tier's band", () => {
+  for (const key of yearKeys) {
+    const p = generatePuzzle(key);
+    const m = puzzleMetrics(p);
+    if (p.tier === "easy") {
+      assert.ok(m.nearMisses <= 3, key + " easy nearMisses=" + m.nearMisses);
+      assert.ok(m.negativeCount <= 1, key + " easy negatives=" + m.negativeCount);
+      assert.ok(m.solutionRatio <= 0.42 || m.solutionRatio >= 0.72,
+        key + " easy ratio=" + m.solutionRatio);
+    } else if (p.tier === "standard") {
+      assert.ok(m.nearMisses >= 4 && m.nearMisses <= 11,
+        key + " standard nearMisses=" + m.nearMisses);
+      assert.ok(m.negativeCount >= 1 && m.negativeCount <= 2,
+        key + " standard negatives=" + m.negativeCount);
+    } else {
+      assert.ok(m.nearMisses >= 10, key + " hard nearMisses=" + m.nearMisses);
+      assert.ok(m.negativeCount >= 2 && m.negativeCount <= 3,
+        key + " hard negatives=" + m.negativeCount);
+      assert.ok(Math.abs(m.solutionRatio - 0.5) <= 0.15,
+        key + " hard ratio=" + m.solutionRatio);
+      assert.ok(m.amountSpread <= 230, key + " hard spread=" + m.amountSpread);
+    }
+  }
+});
+
+check("metric: tiers separate — Hard puzzles average far more near misses than Easy", () => {
+  const sums = { easy: 0, standard: 0, hard: 0 };
+  const ns = { easy: 0, standard: 0, hard: 0 };
+  for (const key of yearKeys) {
+    const p = generatePuzzle(key);
+    sums[p.tier] += puzzleMetrics(p).nearMisses;
+    ns[p.tier]++;
+  }
+  const mean = (t: string) => sums[t] / ns[t];
+  assert.ok(mean("standard") > mean("easy") + 2,
+    "standard mean " + mean("standard") + " vs easy " + mean("easy"));
+  assert.ok(mean("hard") > mean("standard") + 4,
+    "hard mean " + mean("hard") + " vs standard " + mean("standard"));
+  assert.ok(mean("hard") > mean("easy") + 8,
+    "hard mean " + mean("hard") + " vs easy " + mean("easy"));
 });
 
 // ── Win detection ─────────────────────────────────────────────────────
@@ -134,7 +216,7 @@ check("win: handcrafted puzzle with negative tiles", () => {
     { id: 2, label: "Cash sales", amount: 90 },
     { id: 3, label: "Fuel", amount: -30 },
   ];
-  const p = { dateKey: "2026-11-28", tiles, target: 240, solution: [0, 1, 2] };
+  const p = { dateKey: "2026-11-28", tiles, target: 240, solution: [0, 1, 2], tier: "standard" as const };
   assert.ok(isWinningSelection(p, new Set([0, 1, 2])), "200 - 50 + 90 = 240");
   assert.ok(!isWinningSelection(p, new Set([0, 2])), "290 is not 240");
   assert.ok(!isWinningSelection(p, new Set([0, 1, 2, 3])), "210 is not 240");
@@ -184,14 +266,17 @@ check("streak: display is alive today and yesterday, dead after a missed day", (
 });
 
 // ── Share text ────────────────────────────────────────────────────────
-check("share: exact format", () => {
+check("share: exact format, tier word included", () => {
   assert.equal(formatTime(84), "1:24");
   assert.equal(formatTime(9), "0:09");
   assert.equal(formatTime(600), "10:00");
-  const text = buildShareText({ dateKey: "2026-11-28", seconds: 84, streak: 6 });
+  assert.equal(tierWord("easy"), "Easy");
+  assert.equal(tierWord("standard"), "Standard");
+  assert.equal(tierWord("hard"), "Hard");
+  const text = buildShareText({ dateKey: "2026-11-28", seconds: 84, streak: 6, tier: "hard" });
   assert.equal(
     text,
-    "Balance the Books · Nov 28 — solved in 1:24 · Streak: 6\\n" +
+    "Balance the Books · Nov 28 (Hard) — solved in 1:24 · Streak: 6\\n" +
       "Play today's puzzle: https://balance-the-books.vercel.app",
   );
 });

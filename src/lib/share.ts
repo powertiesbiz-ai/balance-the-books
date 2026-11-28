@@ -4,6 +4,7 @@
  * time, a streak, and the door back to the game.
  */
 import { shortDate } from "./dates";
+import { tierWord, type Tier } from "./puzzle";
 
 export const APP_URL = "https://balance-the-books.vercel.app";
 
@@ -19,10 +20,11 @@ export function buildShareText(args: {
   dateKey: string;
   seconds: number;
   streak: number;
+  tier: Tier;
 }): string {
-  const { dateKey, seconds, streak } = args;
+  const { dateKey, seconds, streak, tier } = args;
   return [
-    `Balance the Books · ${shortDate(dateKey)} — solved in ${formatTime(seconds)} · Streak: ${streak}`,
+    `Balance the Books · ${shortDate(dateKey)} (${tierWord(tier)}) — solved in ${formatTime(seconds)} · Streak: ${streak}`,
     `Play today's puzzle: ${APP_URL}`,
   ].join("\n");
 }
