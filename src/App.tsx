@@ -9,7 +9,9 @@ import {
   tierHeadline,
 } from "./lib/puzzle";
 import {
+  formatCountdown,
   isSolvedToday,
+  puzzleAvailability,
   recordSolve,
   streakForDisplay,
   type StreakState,
@@ -19,12 +21,15 @@ import { buildShareText, formatTime } from "./lib/share";
 
 type Mode = "playing" | "won" | "done" | "replay";
 
-export default function App() {
-  const dateKey = useMemo(() => todayKey(), []);
-  const puzzle = useMemo(() => generatePuzzle(dateKey), [dateKey]);
+const HUB_URL = "https://powerties-apps.vercel.app";
 
+export default function App() {
   const [streak, setStreak] = useState<StreakState>(() => loadStreakState());
-  const alreadySolved = isSolvedToday(streak, dateKey);
+  const [puzzleKey, setPuzzleKey] = useState<string>(() => todayKey());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const puzzle = useMemo(() => generatePuzzle(puzzleKey), [puzzleKey]);
+  const alreadySolved = isSolvedToday(streak, puzzleKey);
 
   const [mode, setMode] = useState<Mode>(alreadySolved ? "done" : "playing");
   const [selected, setSelected] = useState<ReadonlySet<number>>(
@@ -36,9 +41,47 @@ export default function App() {
   const [shareNote, setShareNote] = useState<string | null>(null);
   const startRef = useRef<number | null>(null);
 
-  const displayStreak = streakForDisplay(streak, dateKey);
+  const displayStreak = streakForDisplay(streak, puzzleKey);
   const total = selectionTotal(puzzle, selected);
   const diff = puzzle.target - total;
+
+  // Once-per-day lockout: today's puzzle may be the "next" one and
+  // still inside its unlock window (solved the previous puzzle less
+  // than 12 hours ago, or before today's date even started).
+  const availability = puzzleAvailability(streak, puzzleKey, nowMs);
+  const blocked = availability === "locked";
+  const unlockAt = streak.nextUnlockAt;
+
+  // Clock — keeps the countdown live and notices the unlock moment
+  // and the calendar rollover without a manual refresh.
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    const id = window.setInterval(tick, 500);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  // Day rollover — once the calendar has moved on AND the next puzzle
+  // is unlocked, swap it in and reset the board.
+  useEffect(() => {
+    const t = todayKey();
+    if (t === puzzleKey) return;
+    if (puzzleAvailability(streak, t, nowMs) === "locked") return;
+    setPuzzleKey(t);
+    setSelected(new Set());
+    setRevealed(false);
+    setElapsed(0);
+    startRef.current = null;
+    setRunning(false);
+    setShareNote(null);
+    setMode(isSolvedToday(streak, t) ? "done" : "playing");
+  }, [nowMs, puzzleKey, streak]);
 
   // Timer — runs from the first tap until the win.
   useEffect(() => {
@@ -72,7 +115,7 @@ export default function App() {
           : elapsed;
       setElapsed(seconds);
       if (mode === "playing") {
-        const updated = recordSolve(streak, dateKey, seconds);
+        const updated = recordSolve(streak, puzzleKey, seconds, Date.now());
         setStreak(updated);
         saveStreakState(updated);
         setMode("won");
@@ -108,9 +151,9 @@ export default function App() {
         ? (streak.lastSolveSeconds ?? elapsed)
         : elapsed;
     const text = buildShareText({
-      dateKey,
+      dateKey: puzzleKey,
       seconds,
-      streak: streakForDisplay(streak, dateKey),
+      streak: streakForDisplay(streak, puzzleKey),
       tier: puzzle.tier,
     });
     try {
@@ -131,15 +174,31 @@ export default function App() {
   }
 
   const solved = mode === "won" || mode === "done";
-  const locked = solved;
+  const tilesLocked = solved;
+
+  const countdown =
+    unlockAt != null && nowMs < unlockAt ? (
+      <p className="btb-countdown" role="timer">
+        Next puzzle in {formatCountdown(unlockAt - nowMs)}
+      </p>
+    ) : null;
+
+  const hubInvite = (
+    <p className="btb-hub-invite">
+      While you wait, there's a whole page of apps to explore:{" "}
+      <a className="btb-hub-link" href={HUB_URL}>
+        Visit the PowerTies apps hub
+      </a>
+    </p>
+  );
 
   return (
     <main className="btb-shell">
       <header className="btb-header">
         <p className="btb-eyebrow">PowerTies · Daily Puzzle</p>
         <h1 className="btb-title">Balance the Books</h1>
-        <p className="btb-date">{longDate(dateKey)}</p>
-        <p className="btb-tier">{tierHeadline(puzzle.tier)}</p>
+        <p className="btb-date">{longDate(puzzleKey)}</p>
+        {!blocked && <p className="btb-tier">{tierHeadline(puzzle.tier)}</p>}
         <div className="btb-stats" aria-label="Your streaks">
           <span className="btb-stat">
             Streak <strong>{displayStreak}</strong>
@@ -153,138 +212,152 @@ export default function App() {
         </div>
       </header>
 
-      <p className="btb-intro">
-        Close out the day. Below are today's transactions — some of them
-        make up the bank deposit, and the rest don't belong in it. Tap the
-        ones that add up to the deposit <em>exactly</em>.
-      </p>
-
-      <section className="btb-target" aria-label="Today's deposit target">
-        <div>
-          <p className="btb-target-label">Today's bank deposit</p>
-          <p className="btb-target-value">{formatMoney(puzzle.target)}</p>
-        </div>
-        <div className="btb-total">
-          <p className="btb-target-label">Your picks total</p>
-          <p className="btb-total-value">{formatMoney(total)}</p>
-          <p className="btb-diff" role="status">
-            {solved
-              ? "Balanced to the dollar."
-              : selected.size === 0
-                ? "Tap transactions to start."
-                : diff > 0
-                  ? `${formatMoney(diff)} to go`
-                  : diff < 0
-                    ? `Over by ${formatMoney(-diff)}`
-                    : "Balanced to the dollar."}
-          </p>
-        </div>
-      </section>
-
-      {mode === "won" && (
-        <section className="btb-banner btb-banner-win" role="status">
-          <h2>Books balanced.</h2>
+      {blocked ? (
+        <section className="btb-banner btb-banner-win btb-locked" role="status">
+          <h2>One puzzle a day.</h2>
           <p>
-            Solved in {formatTime(elapsed)} · Streak:{" "}
-            {streakForDisplay(streak, dateKey)} · Best: {streak.bestStreak}
+            You balanced the last set of books, and the lesson gets a
+            day to settle before the next one. Today's puzzle unlocks
+            when the countdown ends.
           </p>
-          <div className="btb-banner-actions">
-            <button type="button" className="btb-btn btb-btn-primary" onClick={share}>
-              Share your result
-            </button>
-            <button type="button" className="btb-btn" onClick={playAgain}>
-              Play it again for fun
-            </button>
-          </div>
-          {shareNote ? <p className="btb-note">{shareNote}</p> : null}
+          {countdown}
+          {hubInvite}
         </section>
-      )}
-
-      {mode === "done" && (
-        <section className="btb-banner btb-banner-win" role="status">
-          <h2>Already balanced today.</h2>
-          <p>
-            You solved today's puzzle in{" "}
-            {formatTime(streak.lastSolveSeconds ?? 0)} · Streak:{" "}
-            {displayStreak} · Best: {streak.bestStreak}. A new puzzle lands
-            tomorrow morning.
+      ) : (
+        <>
+          <p className="btb-intro">
+            Close out the day. Below are today's transactions — some of them
+            make up the bank deposit, and the rest don't belong in it. Tap the
+            ones that add up to the deposit <em>exactly</em>.
           </p>
-          <div className="btb-banner-actions">
-            <button type="button" className="btb-btn btb-btn-primary" onClick={share}>
-              Share your result
-            </button>
-            <button type="button" className="btb-btn" onClick={playAgain}>
-              Play it again for fun
-            </button>
-          </div>
-          {shareNote ? <p className="btb-note">{shareNote}</p> : null}
-        </section>
-      )}
 
-      {mode === "replay" && shareNote && (
-        <p className="btb-note btb-note-center">{shareNote}</p>
-      )}
+          <section className="btb-target" aria-label="Today's deposit target">
+            <div>
+              <p className="btb-target-label">Today's bank deposit</p>
+              <p className="btb-target-value">{formatMoney(puzzle.target)}</p>
+            </div>
+            <div className="btb-total">
+              <p className="btb-target-label">Your picks total</p>
+              <p className="btb-total-value">{formatMoney(total)}</p>
+              <p className="btb-diff" role="status">
+                {solved
+                  ? "Balanced to the dollar."
+                  : selected.size === 0
+                    ? "Tap transactions to start."
+                    : diff > 0
+                      ? `${formatMoney(diff)} to go`
+                      : diff < 0
+                        ? `Over by ${formatMoney(-diff)}`
+                        : "Balanced to the dollar."}
+              </p>
+            </div>
+          </section>
 
-      {revealed && !solved && (
-        <section className="btb-banner" role="status">
-          <h2>That's the mix.</h2>
-          <p>
-            The highlighted transactions are the ones in today's deposit.
-            Clear your picks and try to rebuild it yourself — solving still
-            counts.
-          </p>
-        </section>
-      )}
+          {solved && (
+            <section className="btb-banner btb-banner-win btb-locked" role="status">
+              <h2>Today's books are balanced.</h2>
+              <p>
+                {mode === "won" ? (
+                  <>
+                    Solved in {formatTime(elapsed)} · Streak: {displayStreak}{" "}
+                    · Best: {streak.bestStreak}
+                  </>
+                ) : (
+                  <>
+                    You solved today's puzzle in{" "}
+                    {formatTime(streak.lastSolveSeconds ?? 0)} · Streak:{" "}
+                    {displayStreak} · Best: {streak.bestStreak}
+                  </>
+                )}
+              </p>
+              {countdown}
+              {hubInvite}
+              <div className="btb-banner-actions">
+                <button
+                  type="button"
+                  className="btb-btn btb-btn-primary"
+                  onClick={share}
+                >
+                  Share your result
+                </button>
+                <button
+                  type="button"
+                  className="btb-btn btb-btn-quiet"
+                  onClick={playAgain}
+                >
+                  Play it again for fun
+                </button>
+              </div>
+              {shareNote ? <p className="btb-note">{shareNote}</p> : null}
+            </section>
+          )}
 
-      <section className="btb-grid" aria-label="Today's transactions">
-        {puzzle.tiles.map((tile, i) => {
-          const isPicked = selected.has(i);
-          const isAnswer = revealed && puzzle.solution.includes(i);
-          return (
-            <button
-              key={tile.id}
-              type="button"
-              className={[
-                "btb-tile",
-                tile.amount < 0 ? "btb-tile-out" : "btb-tile-in",
-                isPicked ? "btb-tile-picked" : "",
-                isAnswer ? "btb-tile-answer" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              aria-pressed={isPicked}
-              disabled={locked}
-              onClick={() => toggleTile(i)}
-            >
-              <span className="btb-tile-label">{tile.label}</span>
-              <span className="btb-tile-amount">
-                {formatTileAmount(tile.amount)}
-              </span>
-            </button>
-          );
-        })}
-      </section>
+          {mode === "replay" && shareNote && (
+            <p className="btb-note btb-note-center">{shareNote}</p>
+          )}
 
-      {!solved && (
-        <div className="btb-actions">
-          <button type="button" className="btb-btn" onClick={clearPicks}>
-            Clear picks
-          </button>
-          <button
-            type="button"
-            className="btb-btn"
-            onClick={() => setRevealed(true)}
-            disabled={revealed}
-          >
-            See the answer
-          </button>
-        </div>
+          {revealed && !solved && (
+            <section className="btb-banner" role="status">
+              <h2>That's the mix.</h2>
+              <p>
+                The highlighted transactions are the ones in today's deposit.
+                Clear your picks and try to rebuild it yourself — solving still
+                counts.
+              </p>
+            </section>
+          )}
+
+          <section className="btb-grid" aria-label="Today's transactions">
+            {puzzle.tiles.map((tile, i) => {
+              const isPicked = selected.has(i);
+              const isAnswer = revealed && puzzle.solution.includes(i);
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  className={[
+                    "btb-tile",
+                    tile.amount < 0 ? "btb-tile-out" : "btb-tile-in",
+                    isPicked ? "btb-tile-picked" : "",
+                    isAnswer ? "btb-tile-answer" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-pressed={isPicked}
+                  disabled={tilesLocked}
+                  onClick={() => toggleTile(i)}
+                >
+                  <span className="btb-tile-label">{tile.label}</span>
+                  <span className="btb-tile-amount">
+                    {formatTileAmount(tile.amount)}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+
+          {!solved && (
+            <div className="btb-actions">
+              <button type="button" className="btb-btn" onClick={clearPicks}>
+                Clear picks
+              </button>
+              <button
+                type="button"
+                className="btb-btn"
+                onClick={() => setRevealed(true)}
+                disabled={revealed}
+              >
+                See the answer
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       <footer className="btb-footer">
         <p>
-          No losing here — only solving. A fresh day's books land every
-          morning.
+          No losing here — only solving. One scored play a day, and a
+          fresh day's books land every morning.
         </p>
         <p className="btb-footer-brand">
           Balance the Books is a free daily puzzle from PowerTies

@@ -31,6 +31,12 @@ export function todayKey(now = new Date()): string {
   return dateKeyOf(now);
 }
 
+/** Epoch ms of local midnight at the start of the given date key's day. */
+export function startOfDayMs(key: string): number {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
 /** Day of week for a date key: 0 = Sunday … 6 = Saturday. */
 export function dayOfWeek(key: string): number {
   const [y, m, d] = key.split("-").map(Number);

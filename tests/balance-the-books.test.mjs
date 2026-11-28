@@ -19,6 +19,10 @@
  *    handcrafted puzzle with negative tiles behaves.
  *  - Streak logic: first solve, same-day re-solve (no double count),
  *    next-day extension, miss-a-day break, display liveness, best.
+ *  - Lockout (once-per-day rule): unlock = later of next day's start
+ *    and solve + 12h; locked/open availability across the boundary;
+ *    migration of pre-rule saved states; countdown formatting; the
+ *    lockout never breaks a streak by itself.
  *  - Share text: the exact published format, tier word included.
  *
  * Usage: node tests/balance-the-books.test.mjs   (from the app root)
@@ -41,7 +45,7 @@ for (const f of ["prng.ts", "dates.ts", "puzzle.ts", "streak.ts", "share.ts"]) {
 
 const driver = `
 import assert from "node:assert/strict";
-import { addDays } from "./lib/dates";
+import { addDays, startOfDayMs } from "./lib/dates";
 import {
   generatePuzzle, solvePuzzle, isWinningSelection,
   tierForDate, puzzleMetrics, tierWord,
@@ -49,6 +53,8 @@ import {
 } from "./lib/puzzle";
 import {
   emptyStreakState, recordSolve, isSolvedToday, streakForDisplay,
+  computeUnlockAt, isLockedOut, puzzleAvailability, formatCountdown,
+  normalizeStreakState,
 } from "./lib/streak";
 import { buildShareText, formatTime } from "./lib/share";
 
@@ -263,6 +269,89 @@ check("streak: display is alive today and yesterday, dead after a missed day", (
   assert.equal(streakForDisplay(s, addDays(D, 1)), 1, "still alive the next morning");
   assert.equal(streakForDisplay(s, addDays(D, 2)), 0, "broken after a missed day");
   assert.equal(streakForDisplay(emptyStreakState(), D), 0);
+});
+
+// ── Lockout: once-per-day rule ────────────────────────────────────────
+// Local-time instants on day D = 2026-11-27 (built with the local Date
+// constructor on both sides, so these hold in any timezone).
+const at = (dayOffset: number, h: number, m = 0) =>
+  new Date(2026, 10, 27 + dayOffset, h, m, 0).getTime();
+
+check("lockout: solve at 07:00 unlocks at the next day's start", () => {
+  assert.equal(computeUnlockAt(D, at(0, 7)), at(1, 0));
+  assert.equal(computeUnlockAt(D, at(0, 7)), startOfDayMs(addDays(D, 1)));
+});
+
+check("lockout: solve at 14:00 unlocks 12 hours later, at 02:00", () => {
+  assert.equal(computeUnlockAt(D, at(0, 14)), at(1, 2));
+});
+
+check("lockout: solve at 23:30 unlocks at 11:30 the next day", () => {
+  assert.equal(computeUnlockAt(D, at(0, 23, 30)), at(1, 11, 30));
+});
+
+check("lockout: unknown solve time falls back to the next day's start", () => {
+  assert.equal(computeUnlockAt(D, null), startOfDayMs(addDays(D, 1)));
+});
+
+check("lockout: recordSolve persists the unlock; availability flips at the moment", () => {
+  const s = recordSolve(emptyStreakState(), D, 95, at(0, 14));
+  assert.equal(s.lastSolveAt, at(0, 14));
+  assert.equal(s.nextUnlockAt, at(1, 2));
+  assert.ok(isLockedOut(s, at(1, 1, 59)));
+  assert.ok(!isLockedOut(s, at(1, 2)), "open exactly at the unlock moment");
+  assert.equal(puzzleAvailability(s, D, at(0, 15)), "solved");
+  assert.equal(puzzleAvailability(s, addDays(D, 1), at(1, 1)), "locked");
+  assert.equal(puzzleAvailability(s, addDays(D, 1), at(1, 2)), "open");
+  assert.equal(puzzleAvailability(emptyStreakState(), D, at(0, 9)), "open");
+});
+
+check("lockout: same-day re-solve keeps the first solve's unlock moment", () => {
+  const s1 = recordSolve(emptyStreakState(), D, 95, at(0, 14));
+  const s2 = recordSolve(s1, D, 40, at(0, 18));
+  assert.equal(s2.nextUnlockAt, at(1, 2), "unlock is not pushed out by a replay");
+  assert.equal(s2.lastSolveAt, at(0, 14));
+});
+
+check("lockout: migration of a pre-rule saved state (no solve time recorded)", () => {
+  const s = normalizeStreakState({
+    lastSolvedDate: D, currentStreak: 2, bestStreak: 3,
+    solvedDate: D, lastSolveSeconds: 95,
+  });
+  assert.equal(s.currentStreak, 2);
+  assert.equal(s.bestStreak, 3);
+  assert.equal(s.lastSolveSeconds, 95);
+  assert.equal(s.lastSolveAt, null);
+  assert.equal(s.nextUnlockAt, startOfDayMs(addDays(D, 1)),
+    "unlock falls back to tomorrow 00:00 local");
+});
+
+check("lockout: migration with a recorded late solve uses the later of the two", () => {
+  const s = normalizeStreakState({
+    lastSolvedDate: D, currentStreak: 1, bestStreak: 1,
+    solvedDate: D, lastSolveSeconds: 60, lastSolveAt: at(0, 23, 30),
+  });
+  assert.equal(s.nextUnlockAt, at(1, 11, 30));
+  const fresh = normalizeStreakState({});
+  assert.deepEqual(fresh, emptyStreakState());
+});
+
+check("lockout: countdown formatting", () => {
+  assert.equal(formatCountdown(7 * 3600_000 + 42 * 60_000 + 10_000), "7:42:10");
+  assert.equal(formatCountdown(0), "0:00:00");
+  assert.equal(formatCountdown(65_000), "0:01:05");
+  assert.equal(formatCountdown(26 * 3600_000), "26:00:00");
+  assert.equal(formatCountdown(-1), "0:00:00", "never negative");
+});
+
+check("lockout: the lockout never breaks a streak by itself", () => {
+  // Solve at 23:00 — the next puzzle stays locked until 11:00 the
+  // next day, but solving it that same calendar day still extends.
+  let s = recordSolve(emptyStreakState(), D, 95, at(0, 23));
+  assert.equal(puzzleAvailability(s, addDays(D, 1), at(1, 10)), "locked");
+  s = recordSolve(s, addDays(D, 1), 80, at(1, 11, 5));
+  assert.equal(s.currentStreak, 2, "late unlock, same-day solve, streak extends");
+  assert.equal(s.bestStreak, 2);
 });
 
 // ── Share text ────────────────────────────────────────────────────────
