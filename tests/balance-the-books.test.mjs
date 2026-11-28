@@ -23,6 +23,8 @@
  *    and solve + 12h; locked/open availability across the boundary;
  *    migration of pre-rule saved states; countdown formatting; the
  *    lockout never breaks a streak by itself.
+ *  - Shared hub key: every save also writes
+ *    powerties-games:streak:balance-the-books in the hub's shape.
  *  - Share text: the exact published format, tier word included.
  *
  * Usage: node tests/balance-the-books.test.mjs   (from the app root)
@@ -39,7 +41,7 @@ const esbuildBin = join(root, "node_modules", ".bin", "esbuild");
 
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(join(staging, "lib"), { recursive: true });
-for (const f of ["prng.ts", "dates.ts", "puzzle.ts", "streak.ts", "share.ts"]) {
+for (const f of ["prng.ts", "dates.ts", "puzzle.ts", "streak.ts", "share.ts", "storage.ts"]) {
   cpSync(join(root, "src", "lib", f), join(staging, "lib", f));
 }
 
@@ -57,6 +59,7 @@ import {
   normalizeStreakState,
 } from "./lib/streak";
 import { buildShareText, formatTime } from "./lib/share";
+import { loadStreakState, saveStreakState, SHARED_STREAK_KEY } from "./lib/storage";
 
 let passed = 0;
 const failures: string[] = [];
@@ -352,6 +355,33 @@ check("lockout: the lockout never breaks a streak by itself", () => {
   s = recordSolve(s, addDays(D, 1), 80, at(1, 11, 5));
   assert.equal(s.currentStreak, 2, "late unlock, same-day solve, streak extends");
   assert.equal(s.bestStreak, 2);
+});
+
+// ── Shared hub streak key ─────────────────────────────────────────────
+check("shared hub key: every save writes the hub shape under the shared key", () => {
+  const mem = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k: string, v: string) => { mem.set(k, v); },
+    removeItem: (k: string) => { mem.delete(k); },
+  };
+  try {
+    assert.equal(SHARED_STREAK_KEY, "powerties-games:streak:balance-the-books");
+    const s1 = recordSolve(emptyStreakState(), D, 95, at(0, 14));
+    saveStreakState(s1);
+    const raw1 = mem.get(SHARED_STREAK_KEY);
+    assert.ok(raw1, "shared key written on solve");
+    assert.deepEqual(JSON.parse(raw1), { current: 1, best: 1, lastPlayed: D });
+    // The game's own record still round-trips through the same save.
+    assert.deepEqual(loadStreakState(), s1);
+    const s2 = recordSolve(s1, addDays(D, 1), 80, at(1, 12));
+    saveStreakState(s2);
+    assert.deepEqual(JSON.parse(mem.get(SHARED_STREAK_KEY)!),
+      { current: 2, best: 2, lastPlayed: addDays(D, 1) },
+      "shared key follows every state change");
+  } finally {
+    delete (globalThis as any).localStorage;
+  }
 });
 
 // ── Share text ────────────────────────────────────────────────────────
