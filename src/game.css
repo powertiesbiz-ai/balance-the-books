@@ -1,0 +1,291 @@
+/* Balance the Books — PowerTies palette, mobile-first, big tap targets. */
+:root {
+  --paper: #fafafa;
+  --ink: #121110;
+  --red: #b3222a;
+  --crimson: #7a0f14;
+  --line: #e3e0da;
+  --card: #ffffff;
+  --muted: #5c5852;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btb-shell {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+}
+
+.btb-header {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.btb-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--red);
+  font-weight: 700;
+}
+
+.btb-title {
+  margin: 4px 0 2px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 34px;
+  line-height: 1.1;
+}
+
+.btb-date {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.btb-stats {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btb-stat {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.btb-stat strong {
+  color: var(--ink);
+  margin-left: 4px;
+}
+
+.btb-intro {
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: center;
+  margin: 14px 4px 18px;
+}
+
+.btb-target {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.btb-target-label {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.btb-target-value {
+  margin: 2px 0 0;
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.btb-total {
+  text-align: right;
+}
+
+.btb-total-value {
+  margin: 2px 0 0;
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.btb-diff {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: #f0c4c6;
+}
+
+.btb-banner {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--ink);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.btb-banner h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.btb-banner p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.btb-banner-win {
+  border-left-color: var(--red);
+}
+
+.btb-banner-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.btb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btb-tile {
+  min-height: 64px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.btb-tile:active {
+  transform: scale(0.99);
+}
+
+.btb-tile-label {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.btb-tile-amount {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.btb-tile-in .btb-tile-amount {
+  color: var(--ink);
+}
+
+.btb-tile-out .btb-tile-amount {
+  color: var(--crimson);
+}
+
+.btb-tile-picked {
+  border-color: var(--red);
+  background: #fdf0f0;
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+
+.btb-tile-answer {
+  border-color: var(--ink);
+  border-style: dashed;
+}
+
+.btb-tile:disabled {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.btb-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btb-btn {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 10px;
+  border: 1px solid var(--ink);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 10px 14px;
+}
+
+.btb-btn-primary {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.btb-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btb-note {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.btb-note-center {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.btb-footer {
+  margin-top: 28px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.btb-footer p {
+  margin: 4px 0;
+}
+
+.btb-footer-brand {
+  font-size: 13px;
+}
+
+@media (max-width: 380px) {
+  .btb-grid {
+    grid-template-columns: 1fr;
+  }
+  .btb-target {
+    flex-direction: column;
+  }
+  .btb-total {
+    text-align: left;
+  }
+}
